@@ -19,6 +19,25 @@ def test_naca_and_parse_round_trip():
     assert thickness == pytest.approx(0.12, abs=2e-3)
 
 
+def test_flap_deflection_sweep_matches_reference():
+    foil = rfoil.Airfoil.naca("0012")
+    hinge = foil.hinge_point(0.75)
+    assert hinge == pytest.approx((0.75, 0.0), abs=1e-9)
+    lift = []
+    for deflection in (0, 5, 10):
+        analysis = rfoil.Analysis(foil.with_flap(*hinge, deflection), settings=rfoil.Settings(reynolds=1e6))
+        lift.append(analysis.solve_alpha(0.0).cl)
+    assert lift[0] == pytest.approx(0.0, abs=1e-4)
+    assert lift[0] < lift[1] < lift[2]
+    assert lift[2] == pytest.approx(0.6568, abs=5e-4)  # XFOIL 6.97
+    assert foil.with_flap(*hinge, 10).name == "NACA 0012 flap 10deg (0.75, 0)"
+
+
+def test_invalid_flap_raises_value_error():
+    with pytest.raises(ValueError, match="hinge"):
+        rfoil.Airfoil.naca("0012").with_flap(1.5, 0.0, 10)
+
+
 def test_invalid_input_raises_value_error():
     with pytest.raises(ValueError):
         rfoil.Airfoil.naca("99")

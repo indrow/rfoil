@@ -70,6 +70,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+      - name: Install the libraries Qt loads
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libdbus-1-3 libegl1 libfontconfig1 libgl1 libxkbcommon0
       - name: Build the extension and install dependencies
         run: uv sync --locked
       - name: Test the Python package

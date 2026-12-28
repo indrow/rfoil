@@ -130,6 +130,8 @@ enum WorkerMessage {
 pub struct Session {
     analysis: Option<Analysis>,
     snapshot: Snapshot,
+    /// The loaded airfoil before any flap deflection.
+    unflapped: Airfoil,
     polars: Vec<Polar>,
     last: Option<Solution>,
     busy: bool,
@@ -150,6 +152,7 @@ impl Session {
             format!("rfoil {}: {} loaded", env!("CARGO_PKG_VERSION"), snapshot.airfoil.name).into();
         let mut session = Self {
             analysis: Some(analysis),
+            unflapped: snapshot.airfoil.clone(),
             snapshot,
             polars: Vec::new(),
             last: None,
@@ -258,15 +261,47 @@ impl Session {
         if !self.ensure_idle(cx) {
             return Err("Busy: stop the running analysis first".to_string());
         }
-        let name = airfoil.name.clone();
-        let count = airfoil.x.len();
+        let message = format!("Loaded {} ({} points)", airfoil.name, airfoil.x.len());
+        self.replace_geometry(airfoil.clone(), message, cx)?;
+        self.unflapped = airfoil;
+        Ok(())
+    }
+
+    /// Deflects a flap on the loaded airfoil, replacing any earlier flap.
+    ///
+    /// `hinge_height` places the hinge between the lower (0) and the upper (1)
+    /// surface.  A zero deflection removes the flap.
+    pub fn set_flap(
+        &mut self,
+        x_hinge: f64,
+        hinge_height: f64,
+        deflection_deg: f64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.ensure_idle(cx) {
+            return Err("Busy: stop the running analysis first".to_string());
+        }
+        let flapped = self
+            .unflapped
+            .hinge_point(x_hinge, hinge_height)
+            .and_then(|(x, y)| self.unflapped.with_flap(x, y, deflection_deg))
+            .map_err(|e| {
+                let msg = format!("Error: {e}");
+                self.push_log(LogKind::Error, msg.clone(), cx);
+                msg
+            })?;
+        let message = format!("Set {}", flapped.name);
+        self.replace_geometry(flapped, message, cx)
+    }
+
+    fn replace_geometry(&mut self, airfoil: Airfoil, message: String, cx: &mut Context<Self>) -> Result<(), String> {
         let analysis = self.analysis.as_mut().ok_or_else(|| "Analysis unavailable".to_string())?;
         analysis.set_airfoil(airfoil).map_err(|e| {
             let msg = format!("Error: {e}");
             self.push_log(LogKind::Error, msg.clone(), cx);
             msg
         })?;
-        self.after_geometry_change(format!("Loaded {name} ({count} points)"), cx);
+        self.after_geometry_change(message, cx);
         Ok(())
     }
 

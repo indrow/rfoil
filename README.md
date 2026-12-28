@@ -21,6 +21,7 @@ cases below.
   coefficient. Mach and Reynolds numbers can be fixed or scale with CL.
 - **Geometry:** NACA 4- and 5-digit generator, and coordinate files in plain,
   labelled, ISES and Lednicer layouts, with curvature-based repaneling.
+- **Flaps:** plain trailing-edge flaps with any hinge position and deflection.
 - **Desktop interface:** pressure, boundary-layer, polar and geometry views.
   Single points and sequences run in a background thread, and polars can be
   exported as text or CSV.
@@ -50,8 +51,11 @@ To build a wheel instead, run `uv build`; the wheel is written to `dist/`.
 
 The left sidebar holds three panels:
 
-- **Airfoil:** generate a NACA section, open or save a coordinate file, and
-  repanel.
+- **Airfoil:** generate a NACA section, open or save a coordinate file,
+  deflect a flap, and repanel. The hinge is given by its x coordinate and its
+  height between the lower (0) and the upper (1) surface. Setting a flap
+  replaces the previous one, and an angle of 0 removes it. The deflection is
+  part of the airfoil's name, so every setting gets its own polar.
 - **Conditions:** Reynolds number (or inviscid), Mach number, Mach/Reynolds
   scaling with CL, critical amplification Ncrit, trip locations and the
   iteration limit.
@@ -93,6 +97,16 @@ top, bottom = analysis.boundary_layer()    # x, xi, ue, dstar, theta, h, cf, n, 
 surface = analysis.surface()               # x, y, cp_viscous, cp_inviscid
 ```
 
+Flaps are a change of geometry, so a deflection sweep is a loop over airfoils:
+
+```python
+foil = rfoil.Airfoil.naca("0012")
+hinge = foil.hinge_point(0.75, 0.5)        # x, and height between the surfaces
+for deflection in (0, 5, 10):              # degrees, positive trailing edge down
+    analysis = rfoil.Analysis(foil.with_flap(*hinge, deflection), settings=rfoil.Settings(reynolds=1e6))
+    print(deflection, analysis.solve_alpha(2.0).cl)
+```
+
 Consecutive operating points start from the previous boundary layer, so
 sweeps in small steps converge quickly. `analysis.reset_boundary_layer()`
 starts the next point from scratch. Long solves release the GIL, so they can
@@ -130,7 +144,7 @@ cargo run --release --example polar -- 0012 1e6 -4 16 1
 ```
 crates/rfoil-core/          solver library (pure Rust)
   src/numeric/              splines, dense linear algebra, dual numbers
-  src/geometry/             coordinate files, NACA sections, contour, paneling
+  src/geometry/             coordinate files, NACA sections, contour, flaps, paneling
   src/inviscid/             panels, influence kernels, panel system, wake, forces
   src/viscous/
     closure.rs              empirical correlations (H*, Cf, dissipation, amplification)
@@ -183,6 +197,10 @@ A sample, NACA 0012 at Re = 1e6:
 | 12 | 1.2454 | 0.01936 | 0.0133 |
 | 15 | 1.3807 | 0.03169 | 0.0310 |
 
+Flapped sections agree as well: NACA 0012, 2412, 4412 and 23012 with
+deflections from -5 to 20 degrees and hinges inside, above and below the
+section were compared with XFOIL's `FLAP` command followed by `PANE`.
+
 These and further cases are checked by `crates/rfoil-core/tests/reference_polars.rs`.
 A 21-point viscous polar takes about half a second with a release build.
 
@@ -196,8 +214,11 @@ A 21-point viscous polar takes about half a second with a release build.
 - Near maximum lift the viscous solution can be non-unique. A large jump in
   angle of attack can settle on a different branch than XFOIL does; in small
   steps the two agree.
-- Inverse design (`QDES`, `MDES`), geometry editing (`GDES`, including flaps)
-  and plot hardcopy are not implemented.
+- When a flap closes a surface, XFOIL can exchange the two ends of the removed
+  segment (e.g. NACA 2412, hinge at x = 0.9 at mid thickness, -20 degrees),
+  which folds the contour at the corner. The ends are put in order here.
+- Inverse design (`QDES`, `MDES`), geometry editing other than flaps (`GDES`),
+  flap hinge moments (`FMOM`) and plot hardcopy are not implemented.
 
 ## References
 
@@ -222,6 +243,7 @@ does not reuse XFOIL's names.
 | `numeric/linalg.rs` | `TRISOL`, `GAUSS`, `LUDCMP`, `BAKSUB` |
 | `geometry/naca.rs` | `NACA4`, `NACA5` |
 | `geometry/curve.rs` | `LEFIND`, `SOPPS` |
+| `geometry/flap.rs` | `FLAP`, `SSS`, `INSIDE`, `GETXYF`, `SCHECK` |
 | `geometry/paneling.rs` | `PANGEN` |
 | `inviscid/influence.rs` | `PSILIN`, `PSWLIN` |
 | `inviscid/system.rs` | `GGCALC`, `QDCALC` |

@@ -59,6 +59,7 @@ class Session(QObject):
         super().__init__()
         self.analysis = Analysis(Airfoil.naca("2412"), settings=Settings(reynolds=1e6))
         self.snapshot = Snapshot.of(self.analysis)
+        self._unflapped = self.analysis.airfoil
         self.polars: list[Polar] = []
         self.last: Solution | None = None
         self._busy = False
@@ -127,7 +128,20 @@ class Session(QObject):
     def set_airfoil(self, airfoil: Airfoil) -> None:
         if self._guard():
             self.analysis.airfoil = airfoil
+            self._unflapped = airfoil
             self._changed_geometry(f"Loaded {airfoil.name} ({len(airfoil)} points)")
+
+    def set_flap(self, x_hinge: float, hinge_height: float, deflection: float) -> None:
+        """Deflects a flap on the loaded airfoil, replacing any earlier flap.
+
+        ``hinge_height`` places the hinge between the lower (0) and the upper (1)
+        surface.  A zero ``deflection`` (degrees) removes the flap.
+        """
+        if self._guard():
+            hinge = self._unflapped.hinge_point(x_hinge, hinge_height)
+            airfoil = self._unflapped.with_flap(*hinge, deflection)
+            self.analysis.airfoil = airfoil
+            self._changed_geometry(f"Set {airfoil.name}")
 
     def load_naca(self, designation: str) -> None:
         self.set_airfoil(Airfoil.naca(designation))

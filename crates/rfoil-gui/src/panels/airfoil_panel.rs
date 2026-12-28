@@ -1,4 +1,4 @@
-//! Airfoil selection, NACA presets, coordinate file actions and paneling controls.
+//! Airfoil selection, NACA presets, coordinate file actions, flap and paneling controls.
 
 use gpui::{
     div, px, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -12,15 +12,19 @@ use rfoil_core::PanelingOptions;
 
 use crate::actions::{OpenAirfoil, SaveAirfoil};
 use crate::panels::{card, form_row, parse_clamped};
+use crate::polar::format_compact;
 use crate::session::{Session, SessionEvent};
 use crate::theme;
 
 const NACA_PRESETS: [&str; 4] = ["0012", "2412", "4412", "23012"];
 
-/// Sidebar card for generating, loading, saving and repaneling airfoils.
+/// Sidebar card for generating, loading, saving, flapping and repaneling airfoils.
 pub struct AirfoilPanel {
     session: Entity<Session>,
     naca_input: Entity<InputState>,
+    hinge_x_input: Entity<InputState>,
+    hinge_height_input: Entity<InputState>,
+    deflection_input: Entity<InputState>,
     nodes_input: Entity<InputState>,
     bunching_input: Entity<InputState>,
     te_ratio_input: Entity<InputState>,
@@ -31,6 +35,9 @@ impl AirfoilPanel {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let paneling = session.read(cx).paneling().clone();
         let naca_input = cx.new(|cx| InputState::new(window, cx).placeholder("NACA 4/5-digit, e.g. 4412"));
+        let hinge_x_input = cx.new(|cx| InputState::new(window, cx).default_value("0.75"));
+        let hinge_height_input = cx.new(|cx| InputState::new(window, cx).default_value("0.5"));
+        let deflection_input = cx.new(|cx| InputState::new(window, cx).default_value("0"));
         let nodes_input = cx.new(|cx| InputState::new(window, cx).default_value(paneling.nodes.to_string()));
         let bunching_input =
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{:.2}", paneling.bunching)));
@@ -47,18 +54,31 @@ impl AirfoilPanel {
             }
         });
 
+        let sub_deflection = cx.subscribe_in(&deflection_input, window, |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.apply_flap(window, cx);
+            }
+        });
+
         Self {
             session,
             naca_input,
+            hinge_x_input,
+            hinge_height_input,
+            deflection_input,
             nodes_input,
             bunching_input,
             te_ratio_input,
-            _subscriptions: vec![sub_session, sub_naca],
+            _subscriptions: vec![sub_session, sub_naca, sub_deflection],
         }
     }
 
     pub fn naca_input(&self) -> &Entity<InputState> {
         &self.naca_input
+    }
+
+    pub fn deflection_input(&self) -> &Entity<InputState> {
+        &self.deflection_input
     }
 
     pub fn nodes_input(&self) -> &Entity<InputState> {
@@ -75,6 +95,18 @@ impl AirfoilPanel {
 
     pub fn load_preset(&mut self, designation: &str, cx: &mut Context<Self>) {
         let _ = self.session.update(cx, |s, cx| s.load_naca(designation, cx));
+    }
+
+    pub fn apply_flap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hinge_x = parse_clamped(&self.hinge_x_input.read(cx).value(), 0.01, 0.99).unwrap_or(0.75);
+        let height = parse_clamped(&self.hinge_height_input.read(cx).value(), 0.0, 1.0).unwrap_or(0.5);
+        let deflection = parse_clamped(&self.deflection_input.read(cx).value(), -60.0, 60.0).unwrap_or(0.0);
+
+        self.hinge_x_input.update(cx, |s, cx| s.set_value(format_compact(hinge_x), window, cx));
+        self.hinge_height_input.update(cx, |s, cx| s.set_value(format_compact(height), window, cx));
+        self.deflection_input.update(cx, |s, cx| s.set_value(format_compact(deflection), window, cx));
+
+        let _ = self.session.update(cx, |s, cx| s.set_flap(hinge_x, height, deflection, cx));
     }
 
     pub fn apply_paneling(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -183,6 +215,21 @@ impl Render for AirfoilPanel {
                 &palette,
             ),
             form_row("Camber", readout(format!("{:.2}% @ {:.3}", 100.0 * shape.camber, shape.x_camber)), &palette),
+            div().h(px(1.0)).bg(palette.border).into_any_element(),
+            form_row("Flap hinge x", Input::new(&self.hinge_x_input).small().disabled(busy), &palette),
+            form_row("Flap hinge y/t", Input::new(&self.hinge_height_input).small().disabled(busy), &palette),
+            form_row("Flap angle (°)", Input::new(&self.deflection_input).small().disabled(busy), &palette),
+            div()
+                .debug_selector(|| "btn-set-flap".into())
+                .child(
+                    Button::new("set-flap")
+                        .label("Set flap")
+                        .small()
+                        .w_full()
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.apply_flap(window, cx))),
+                )
+                .into_any_element(),
             div().h(px(1.0)).bg(palette.border).into_any_element(),
             form_row("Panel nodes", Input::new(&self.nodes_input).small().disabled(busy), &palette),
             form_row("LE bunching", Input::new(&self.bunching_input).small().disabled(busy), &palette),
