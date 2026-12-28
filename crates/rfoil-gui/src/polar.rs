@@ -5,7 +5,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rfoil_core::{OperatingPoint, Scaling, Settings};
+use rfoil_core::polar_file::PolarRow;
+use rfoil_core::{OperatingPoint, PolarFile, Scaling, Settings};
 
 /// Lift-to-drag ratio when the solution is viscous and drag is positive.
 pub fn lift_to_drag(point: &OperatingPoint) -> Option<f64> {
@@ -68,6 +69,8 @@ impl ScalingLaw {
 }
 
 /// Converged operating points for one airfoil and one set of conditions.
+///
+/// Conditions and quantities that an imported file does not state are NaN.
 #[derive(Clone, Debug)]
 pub struct Polar {
     pub airfoil: String,
@@ -78,6 +81,10 @@ pub struct Polar {
     pub xtr_bottom: f64,
     pub scaling: Scaling,
     pub points: Vec<OperatingPoint>,
+    /// Name of the file an imported polar was read from.
+    pub source: Option<String>,
+    /// Whether the polar is drawn.
+    pub visible: bool,
 }
 
 impl Polar {
@@ -91,28 +98,67 @@ impl Polar {
             xtr_bottom: settings.xtr_bottom,
             scaling: settings.scaling,
             points: Vec::new(),
+            source: None,
+            visible: true,
         }
     }
 
-    pub fn label(&self) -> String {
-        let flow = if self.reynolds <= 0.0 {
-            "inviscid".to_string()
-        } else {
-            format!("Re {}M", format_compact(self.reynolds / 1.0e6))
+    /// Reads an XFOIL polar save file, an rfoil export or a CSV table.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        let file = PolarFile::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| e.to_string())?;
+        let name = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+        let viscous = file.reynolds != 0.0;
+        let point = |row: &PolarRow| OperatingPoint {
+            alpha: row.alpha,
+            cl: row.cl,
+            cd: row.cd,
+            cdp: row.cdp,
+            cm: row.cm,
+            xtr_top: row.xtr_top,
+            xtr_bottom: row.xtr_bottom,
+            viscous,
+            converged: true,
+            ..OperatingPoint::default()
         };
-        let mut label = format!("{}  {}", self.airfoil, flow);
+        Ok(Self {
+            points: file.rows.iter().map(point).collect(),
+            airfoil: file.airfoil.unwrap_or_else(|| name(path.file_stem())),
+            reynolds: file.reynolds,
+            mach: file.mach,
+            ncrit: file.ncrit,
+            xtr_top: file.xtr_top,
+            xtr_bottom: file.xtr_bottom,
+            scaling: file.scaling,
+            source: Some(name(path.file_name())),
+            visible: true,
+        })
+    }
+
+    pub fn label(&self) -> String {
+        let mut label = self.airfoil.clone();
+        if self.reynolds <= 0.0 {
+            label.push_str("  inviscid");
+        } else if !self.reynolds.is_nan() {
+            let _ = write!(label, "  Re {}M", format_compact(self.reynolds / 1.0e6));
+        }
         if self.mach > 0.0 {
             let _ = write!(label, "  M {}", format_compact(self.mach));
         }
         if self.scaling != Scaling::Fixed {
             let _ = write!(label, "  type {}", ScalingLaw::of(self.scaling).reynolds_type);
         }
+        if let Some(source) = &self.source {
+            let _ = write!(label, "  [{source}]");
+        }
         label
     }
 
-    /// True if points computed with `settings` belong in this polar.
+    /// True if points computed with `settings` belong in this polar.  Never true
+    /// for an imported polar, so that it stays as it was read.
     pub fn matches(&self, airfoil: &str, settings: &Settings) -> bool {
-        self.airfoil == airfoil
+        self.source.is_none()
+            && self.airfoil == airfoil
             && self.reynolds == settings.reynolds
             && self.mach == settings.mach
             && self.ncrit == settings.ncrit
@@ -298,6 +344,30 @@ mod tests {
         assert!(
             header(Scaling::FixedLiftAndSpeed).contains("\n 3 1 Reynolds number ~ 1/CL         Mach number fixed\n")
         );
+    }
+
+    #[test]
+    fn imported_polar_keeps_its_points_and_never_mixes_with_computed_ones() {
+        let settings = Settings { reynolds: 3.0e6, mach: 0.1, scaling: Scaling::FixedLift, ..Settings::default() };
+        let mut polar = Polar::for_settings("NACA 2412", &settings);
+        polar.add(sample_point(0.0, 0.25, 0.006, true));
+        polar.add(sample_point(4.0, 0.65, 0.008, true));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tunnel.txt");
+        polar.save(&path).unwrap();
+        let read = Polar::load(&path).unwrap();
+        assert_eq!(read.label(), format!("{}  [tunnel.txt]", polar.label()));
+        assert_eq!((read.reynolds, read.mach, read.ncrit, read.scaling), (3.0e6, 0.1, 9.0, Scaling::FixedLift));
+        assert_eq!(read.to_text(), polar.to_text());
+        assert!(polar.matches("NACA 2412", &settings) && !read.matches("NACA 2412", &settings));
+
+        // CSV states no conditions; the file name stands in for the airfoil
+        let path = dir.path().join("tunnel.csv");
+        polar.save(&path).unwrap();
+        let read = Polar::load(&path).unwrap();
+        assert_eq!(read.label(), "tunnel  [tunnel.csv]");
+        assert_eq!(read.to_csv(), polar.to_csv());
     }
 
     #[test]

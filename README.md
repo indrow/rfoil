@@ -25,6 +25,8 @@ cases below.
 - **Desktop interface:** pressure, boundary-layer, polar and geometry views.
   Single points and sequences run in a background thread, and polars can be
   exported as text or CSV.
+- **Polar import:** overlay XFOIL polar files, earlier exports or CSV data, such
+  as wind-tunnel measurements.
 - **Libraries:** the solver can be used directly from Python or from Rust.
 
 ## Installation
@@ -115,7 +117,7 @@ every Newton iteration (`solve_alpha`, `solve_cl`) or every point
 (`sweep_alpha`, `sweep_cl`, where returning `False` stops the sweep).
 
 `rfoil.polar.Polar` collects points and writes them as a text table or as
-CSV.
+CSV. `Polar.load(path)` reads such files and XFOIL's polar save files.
 
 ### Rust
 
@@ -155,6 +157,7 @@ crates/rfoil-core/          solver library (pure Rust)
     march.rs                station-by-station marching
     newton/                 global Newton system: assembly, block solve, update
   src/analysis/             public API: Analysis, Settings, results
+  src/polar_file.rs         reader for polar tables
   tests/reference_polars.rs regression against the reference polars
   examples/polar.rs         command-line polar
 crates/rfoil-py/            Python bindings (module rfoil._core)
@@ -261,6 +264,7 @@ does not reuse XFOIL's names.
 | `viscous/newton/update.rs` | `UPDATE` |
 | `analysis/flow.rs` | `SPECAL`, `SPECCL`, `VISCAL`, `CDCALC` |
 | `analysis/settings.rs` | `MRCL` |
+| `polar_file.rs` | `POLREAD` |
 
 Settings and their XFOIL counterparts:
 
@@ -295,6 +299,12 @@ the labelled format XFOIL reads and writes. Polars exported as text follow the
 layout of XFOIL's polar save files: a header block with the airfoil name and
 conditions (including the polar type), then the columns alpha, CL, CD, CDp,
 CM, Top_Xtr and Bot_Xtr.
+
+Polars can be imported from such text files, from XFOIL's own save files and
+from CSV tables. A CSV table needs a line of column labels with `CL` and at
+least one of `alpha`, `CD`, `CDp`, `CM`, `Top_Xtr` and `Bot_Xtr`, in any order;
+other columns are ignored and empty cells are missing values. An imported polar
+shows its file name and never receives computed points.
 
 ## Contributing
 

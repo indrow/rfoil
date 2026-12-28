@@ -400,6 +400,28 @@ impl Session {
         cx.notify();
     }
 
+    pub fn load_polar(&mut self, path: &Path, cx: &mut Context<Self>) -> Result<(), String> {
+        let polar = Polar::load(path).map_err(|e| {
+            let msg = format!("Error: {}: {e}", path.display());
+            self.push_log(LogKind::Error, msg.clone(), cx);
+            msg
+        })?;
+        let message = format!("Imported {} ({} points)", polar.label(), polar.len());
+        self.polars.push(polar);
+        self.push_log(LogKind::Info, message, cx);
+        cx.emit(SessionEvent::PolarsChanged);
+        cx.notify();
+        Ok(())
+    }
+
+    pub fn set_polar_visible(&mut self, index: usize, visible: bool, cx: &mut Context<Self>) {
+        if let Some(polar) = self.polars.get_mut(index) {
+            polar.visible = visible;
+            cx.emit(SessionEvent::PolarsChanged);
+            cx.notify();
+        }
+    }
+
     pub fn save_polar(&mut self, index: usize, path: &Path, cx: &mut Context<Self>) -> Result<(), String> {
         let polar = self.polars.get(index).ok_or_else(|| "Selected polar does not exist".to_string())?;
         polar.save(path).map_err(|e| {

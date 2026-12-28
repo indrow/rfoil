@@ -110,18 +110,22 @@ impl PySettings {
             max_iterations: s.max_iterations,
             vaccel: s.vaccel,
             wake_length: s.wake_length,
-            scaling: match s.scaling {
-                Scaling::Fixed => "fixed",
-                Scaling::FixedLift => "lift",
-                Scaling::FixedLiftAndSpeed => "lift_speed",
-            }
-            .into(),
+            scaling: scaling_name(s.scaling).into(),
             amplification: match s.amplification {
                 Amplification::Envelope => "envelope",
                 Amplification::Modified => "modified",
             }
             .into(),
         }
+    }
+}
+
+/// The Python name of a scaling.
+pub fn scaling_name(scaling: Scaling) -> &'static str {
+    match scaling {
+        Scaling::Fixed => "fixed",
+        Scaling::FixedLift => "lift",
+        Scaling::FixedLiftAndSpeed => "lift_speed",
     }
 }
 

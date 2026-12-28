@@ -2,6 +2,7 @@
 
 mod airfoil;
 mod analysis;
+mod polar_file;
 mod results;
 mod settings;
 
@@ -17,6 +18,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<results::PyIteration>()?;
     m.add_class::<results::PySurface>()?;
     m.add_class::<results::PyBoundaryLayerSide>()?;
+    m.add_class::<polar_file::PyPolarFile>()?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

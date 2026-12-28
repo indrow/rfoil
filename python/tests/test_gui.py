@@ -7,8 +7,10 @@ import rfoil
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from rfoil.gui.panels.airfoil_panel import AirfoilPanel
+from rfoil.gui.polar_tab import PolarTab
 from rfoil.gui.session import Session
 
 
@@ -64,3 +66,24 @@ def test_long_airfoil_names_do_not_widen_the_panel(session):
     session.set_flap(0.725, 0.45, -12.5)
     assert len(panel.name.text()) > 30
     assert panel.minimumSizeHint().width() == width
+
+
+@pytest.mark.filterwarnings("error")
+def test_imported_polars_are_overlaid_and_can_be_hidden(session, tmp_path):
+    tab = PolarTab(session)
+    tunnel = tmp_path / "tunnel.csv"
+    tunnel.write_text("CL,CD\n0.2,0.0061\n0.6,0.0072\n")  # no angles of attack
+    session.load_polar(tunnel)
+    session.load_polar(tunnel)
+    assert [tab.list.item(i).text() for i in range(tab.list.count())] == ["tunnel  [tunnel.csv]"] * 2
+    assert tab.table.item(0, 0).text() == "-"
+    assert tab.table.item(0, 1).text() == "0.2000"
+
+    tab.list.item(0).setCheckState(Qt.CheckState.Unchecked)
+    session.load_polar(tunnel)
+    assert [polar.visible for polar in session.polars] == [False, True, True]
+    assert tab.list.item(0).checkState() == Qt.CheckState.Unchecked
+    drag_polar = [c for c in tab.plots.plots[0].listDataItems() if c not in tab.plots.markers]
+    assert len(drag_polar) == 2
+    tab.resize(1200, 700)
+    tab.grab()  # the panes without data must still paint

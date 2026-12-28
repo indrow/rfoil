@@ -433,6 +433,52 @@ fn sequence_sweep_polar_management_visibility_and_export(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn imports_polars_for_overlay(cx: &mut TestAppContext) {
+    let mut h = open_workstation(cx);
+    dispatch_on_workspace(&mut h, SolvePoint);
+    dispatch_on_workspace(&mut h, SelectTab3);
+    let polar_view = h.workspace.read_with(&h.visual, |ws, _| ws.polar_view().clone());
+    let series =
+        |h: &TestHarness| polar_view.read_with(&h.visual, |v, cx| v.cd_cl_plot().read(cx).model().series.len());
+    let before = series(&h);
+
+    let dir = tempfile::tempdir().unwrap();
+    let exported = dir.path().join("computed.txt");
+    h.session.update(&mut h.visual, |s, cx| s.save_polar(0, &exported, cx)).unwrap();
+    // wind-tunnel drag polar without angles of attack
+    let tunnel = dir.path().join("tunnel.csv");
+    std::fs::write(&tunnel, "CL,CD\n0.2,0.0061\n0.6,0.0072\n").unwrap();
+    let broken = dir.path().join("broken.csv");
+    std::fs::write(&broken, "CL,CD\n0.2,abc\n").unwrap();
+
+    if !click_selector(&mut h.visual, "btn-polar-import") {
+        polar_view.update(&mut h.visual, |v, cx| v.import_polars(cx));
+    }
+    cx.simulate_path_prompt_response(move |_| Some(vec![broken.clone(), exported.clone(), tunnel.clone()]));
+    h.visual.run_until_parked();
+    redraw(&mut h.visual);
+
+    let labels: Vec<String> = h.session.read_with(&h.visual, |s, _| s.polars().iter().map(|p| p.label()).collect());
+    assert_eq!(labels, ["NACA 2412  Re 1M", "NACA 2412  Re 1M  [computed.txt]", "tunnel  [tunnel.csv]"]);
+    assert_eq!(series(&h), before + 2);
+    assert!(h.session.read_with(&h.visual, |s, _| s
+        .logs()
+        .iter()
+        .any(|l| l.kind == LogKind::Error && l.text.contains("broken.csv") && l.text.contains("line 2"))));
+
+    // further points go to the computed polar, not to the imported copy of it
+    h.session.update(&mut h.visual, |s, cx| s.run_alpha(2.0, None, 1.0, cx));
+    h.visual.run_until_parked();
+    let counts: Vec<usize> = h.session.read_with(&h.visual, |s, _| s.polars().iter().map(|p| p.len()).collect());
+    assert_eq!(counts, [2, 1, 2]);
+
+    // hiding one polar leaves the others shown
+    polar_view.update(&mut h.visual, |v, cx| v.set_polar_visible(1, false, cx));
+    let shown: Vec<bool> = h.session.read_with(&h.visual, |s, _| s.polars().iter().map(|p| p.visible).collect());
+    assert_eq!(shown, [true, false, true]);
+}
+
+#[gpui::test]
 fn interactive_plot_zoom_pan_link_hover_and_reset(cx: &mut TestAppContext) {
     let mut h = open_workstation(cx);
     dispatch_on_workspace(&mut h, SolvePoint);
