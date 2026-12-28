@@ -1,0 +1,99 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  # a newer push replaces the run of a pull request, but every commit on main is checked
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.100.1"
+  RUFF_VERSION: "0.17.8"
+  UV_VERSION: "0.14.0"
+
+jobs:
+  format:
+    name: Formatting and Python lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt && rustup default "$RUST_VERSION"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+      - name: Lint Python
+        run: uvx "ruff@$RUFF_VERSION" check python
+      - name: Check Python formatting
+        run: uvx "ruff@$RUFF_VERSION" format --check python
+
+  solver:
+    name: Solver against the XFOIL reference polars
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # the unmodified release profile, so the numbers are those of a shipped build
+      - name: Test rfoil-core
+        run: cargo test --release --locked -p rfoil-core
+
+  python:
+    name: Python ${{ matrix.python }} bindings and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest supported version and a current one
+        python: ["3.10", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Build the extension and install dependencies
+        run: uv sync --locked
+      - name: Test the Python package
+        run: uv run --no-sync pytest
+
+  desktop:
+    name: Clippy and GPUI interface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # link-time optimisation of the GPUI stack dominates the build and does not affect what is tested
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install display libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Lint the workspace
+        run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
+      - name: Test rfoil-gui
+        run: cargo test --release --locked -p rfoil-gui
