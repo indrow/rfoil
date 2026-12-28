@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -11,6 +12,24 @@ from ._core import OperatingPoint, Settings
 
 #: Columns of a polar, in the order of the plain-text polar file.
 COLUMNS = ("alpha", "cl", "cd", "cdp", "cm", "xtr_top", "xtr_bottom")
+
+
+class ScalingLaw(NamedTuple):
+    """How one kind of polar varies Reynolds and Mach number with CL."""
+
+    reynolds_type: int
+    mach_type: int
+    reynolds_law: str
+    mach_law: str
+
+
+#: The scaling laws by their ``Settings.scaling`` name, as numbered and worded
+#: in the header of a plain-text polar file.
+SCALING_LAWS = {
+    "fixed": ScalingLaw(1, 1, "fixed", "fixed"),
+    "lift": ScalingLaw(2, 2, "~ 1/sqrt(CL)", "~ 1/sqrt(CL)"),
+    "lift_speed": ScalingLaw(3, 1, "~ 1/CL", "fixed"),
+}
 
 
 @dataclass
@@ -23,6 +42,7 @@ class Polar:
     ncrit: float
     xtr_top: float = 1.0
     xtr_bottom: float = 1.0
+    scaling: str = "fixed"
     points: list[OperatingPoint] = field(default_factory=list)
 
     @classmethod
@@ -34,6 +54,7 @@ class Polar:
             ncrit=settings.ncrit,
             xtr_top=settings.xtr_top,
             xtr_bottom=settings.xtr_bottom,
+            scaling=settings.scaling,
         )
 
     @property
@@ -44,6 +65,8 @@ class Polar:
             flow = f"Re {self.reynolds / 1e6:g}M"
         if self.mach > 0:
             flow += f"  M {self.mach:g}"
+        if self.scaling != "fixed":
+            flow += f"  type {SCALING_LAWS[self.scaling].reynolds_type}"
         return f"{self.airfoil}  {flow}"
 
     def matches(self, airfoil: str, settings: Settings) -> bool:
@@ -55,6 +78,7 @@ class Polar:
             and self.ncrit == settings.ncrit
             and self.xtr_top == settings.xtr_top
             and self.xtr_bottom == settings.xtr_bottom
+            and self.scaling == settings.scaling
         )
 
     def add(self, point: OperatingPoint) -> None:
@@ -73,11 +97,15 @@ class Polar:
 
     def to_text(self) -> str:
         """The polar as a plain-text table with a header block."""
+        law = SCALING_LAWS[self.scaling]
+        reynolds = f"Reynolds number {law.reynolds_law}"
         lines = [
             "",
             "       rfoil polar",
             "",
             f" Calculated polar for: {self.airfoil}",
+            "",
+            f" {law.reynolds_type} {law.mach_type} {reynolds:<28}   Mach number {law.mach_law}",
             "",
             f" xtrf =   {self.xtr_top:.3f} (top)        {self.xtr_bottom:.3f} (bottom)",
             f" Mach = {self.mach:7.3f}     Re = {self.reynolds / 1e6:9.3f} e 6     Ncrit = {self.ncrit:7.3f}",
