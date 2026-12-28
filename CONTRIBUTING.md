@@ -38,6 +38,10 @@ uvx ruff format --check python
 uv run pytest
 ```
 
+GitHub Actions runs the same checks on every pull request
+(`.github/workflows/checks.yml`), with Rust, uv and ruff pinned to the versions
+at the top of that file.
+
 Use `--release` for the Rust tests: the regression tests solve full viscous
 polars and are slow in debug builds.
 
