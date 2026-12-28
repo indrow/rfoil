@@ -1,5 +1,8 @@
 //! Desktop entrypoint for the rfoil GPUI workstation.
 
+// release builds open no console window next to the application on Windows
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 
 use gpui::App;

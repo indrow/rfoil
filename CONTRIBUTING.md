@@ -109,6 +109,12 @@ Use 160 panel nodes and the default settings unless the case needs others.
 - Update the README when user-visible behaviour, settings or the module
   layout change.
 
+## Releases
+
+`.github/workflows/release.yml` builds the desktop packages. To publish a
+release, set the version in `Cargo.toml`, merge that, and push a matching tag
+such as `v0.2.0`.
+
 ## License
 
 rfoil is licensed under the GNU General Public License, version 2 or later.
