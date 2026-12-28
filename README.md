@@ -69,7 +69,7 @@ The tabs on the right show:
 | Log | Newton iteration history and messages |
 
 Every converged point is added to the polar that matches the current airfoil
-and conditions. Keyboard shortcuts: `Ctrl+Return` solves a point,
+and conditions, including the scaling. Keyboard shortcuts: `Ctrl+Return` solves a point,
 `Ctrl+Shift+Return` runs a sequence, `Esc` stops it, and `Ctrl+1` to `Ctrl+5`
 switch tabs.
 
@@ -271,7 +271,8 @@ Boundary-layer calibration constants (`viscous::Calibration`):
 File formats: coordinates are written as a name line followed by `x y` pairs,
 the labelled format XFOIL reads and writes. Polars exported as text follow the
 layout of XFOIL's polar save files: a header block with the airfoil name and
-conditions, then the columns alpha, CL, CD, CDp, CM, Top_Xtr and Bot_Xtr.
+conditions (including the polar type), then the columns alpha, CL, CD, CDp,
+CM, Top_Xtr and Bot_Xtr.
 
 ## Contributing
 

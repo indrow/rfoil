@@ -77,3 +77,31 @@ def test_polar_accumulates_and_exports(viscous):
     text = polar.to_text()
     assert "Calculated polar for: NACA 0012" in text
     assert len(polar.to_csv().splitlines()) == 4
+
+
+def test_polars_of_different_scaling_stay_apart():
+    settings = [rfoil.Settings(reynolds=1e6, scaling=name) for name in ("fixed", "lift", "lift_speed")]
+    polars = [Polar.for_settings("NACA 0012", s) for s in settings]
+    assert [[p.matches("NACA 0012", s) for s in settings] for p in polars] == [
+        [True, False, False],
+        [False, True, False],
+        [False, False, True],
+    ]
+    assert [p.label for p in polars] == [
+        "NACA 0012  Re 1M",
+        "NACA 0012  Re 1M  type 2",
+        "NACA 0012  Re 1M  type 3",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scaling", "line"),
+    [
+        ("fixed", " 1 1 Reynolds number fixed          Mach number fixed"),
+        ("lift", " 2 2 Reynolds number ~ 1/sqrt(CL)   Mach number ~ 1/sqrt(CL)"),
+        ("lift_speed", " 3 1 Reynolds number ~ 1/CL         Mach number fixed"),
+    ],
+)
+def test_text_header_records_the_scaling(scaling, line):
+    polar = Polar.for_settings("NACA 0012", rfoil.Settings(reynolds=1e6, scaling=scaling))
+    assert line in polar.to_text().splitlines()
