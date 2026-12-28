@@ -233,6 +233,12 @@ class Session(QObject):
         self.polars.clear()
         self.polars_changed.emit()
 
+    def load_polar(self, path: str | Path) -> None:
+        polar = Polar.load(path)
+        self.polars.append(polar)
+        self.polars_changed.emit()
+        self.message.emit(f"Imported {polar.label} ({len(polar)} points)")
+
     def save_polar(self, index: int, path: str | Path) -> None:
         self.polars[index].save(path)
         self.message.emit(f"Saved polar to {path}")

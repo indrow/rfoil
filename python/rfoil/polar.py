@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 
-from ._core import OperatingPoint, Settings
+from ._core import OperatingPoint, PolarFile, Settings
 
 #: Columns of a polar, in the order of the plain-text polar file.
 COLUMNS = ("alpha", "cl", "cd", "cdp", "cm", "xtr_top", "xtr_bottom")
+
+
+class PolarPoint(NamedTuple):
+    """A point read from a file, in the order of ``COLUMNS``; ``nan`` if not listed there."""
+
+    alpha: float
+    cl: float
+    cd: float
+    cdp: float
+    cm: float
+    xtr_top: float
+    xtr_bottom: float
 
 
 class ScalingLaw(NamedTuple):
@@ -34,7 +47,11 @@ SCALING_LAWS = {
 
 @dataclass
 class Polar:
-    """Converged operating points for one airfoil and one set of conditions."""
+    """Converged operating points for one airfoil and one set of conditions.
+
+    A polar read from a file names it in ``source``, and conditions the file
+    does not state are ``nan``.
+    """
 
     airfoil: str
     reynolds: float
@@ -43,7 +60,9 @@ class Polar:
     xtr_top: float = 1.0
     xtr_bottom: float = 1.0
     scaling: str = "fixed"
-    points: list[OperatingPoint] = field(default_factory=list)
+    points: list[OperatingPoint | PolarPoint] = field(default_factory=list)
+    source: str = ""
+    visible: bool = True
 
     @classmethod
     def for_settings(cls, airfoil: str, settings: Settings) -> Polar:
@@ -57,22 +76,46 @@ class Polar:
             scaling=settings.scaling,
         )
 
+    @classmethod
+    def load(cls, path: str | Path) -> Polar:
+        """Reads an XFOIL polar save file, an rfoil export or a CSV table."""
+        path = Path(path)
+        table = PolarFile.parse(path.read_text(encoding="utf-8", errors="replace"))
+        return cls(
+            airfoil=table.airfoil or path.stem,
+            reynolds=table.reynolds,
+            mach=table.mach,
+            ncrit=table.ncrit,
+            xtr_top=table.xtr_top,
+            xtr_bottom=table.xtr_bottom,
+            scaling=table.scaling,
+            points=[PolarPoint(*row) for row in table.rows],
+            source=path.name,
+        )
+
     @property
     def label(self) -> str:
+        label = self.airfoil
         if self.reynolds <= 0:
-            flow = "inviscid"
-        else:
-            flow = f"Re {self.reynolds / 1e6:g}M"
+            label += "  inviscid"
+        elif not math.isnan(self.reynolds):
+            label += f"  Re {self.reynolds / 1e6:g}M"
         if self.mach > 0:
-            flow += f"  M {self.mach:g}"
+            label += f"  M {self.mach:g}"
         if self.scaling != "fixed":
-            flow += f"  type {SCALING_LAWS[self.scaling].reynolds_type}"
-        return f"{self.airfoil}  {flow}"
+            label += f"  type {SCALING_LAWS[self.scaling].reynolds_type}"
+        if self.source:
+            label += f"  [{self.source}]"
+        return label
 
     def matches(self, airfoil: str, settings: Settings) -> bool:
-        """True if points computed with ``settings`` belong in this polar."""
+        """True if points computed with ``settings`` belong in this polar.
+
+        Never true for a polar read from a file, so that it stays as it was read.
+        """
         return (
-            self.airfoil == airfoil
+            not self.source
+            and self.airfoil == airfoil
             and self.reynolds == settings.reynolds
             and self.mach == settings.mach
             and self.ncrit == settings.ncrit

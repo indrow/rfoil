@@ -1,11 +1,10 @@
 //! Overlaid 2×2 polar curves, polar visibility manager and data table.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui::{
-    div, px, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, px, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use gpui_component::button::Button;
 use gpui_component::checkbox::Checkbox;
@@ -51,7 +50,6 @@ pub struct PolarView {
     alpha_cl_plot: Entity<PlotView>,
     alpha_cm_plot: Entity<PlotView>,
     xtr_cl_plot: Entity<PlotView>,
-    hidden_labels: HashSet<String>,
     selected_index: Option<usize>,
     _subscription: Subscription,
 }
@@ -89,7 +87,6 @@ impl PolarView {
             alpha_cl_plot,
             alpha_cm_plot,
             xtr_cl_plot,
-            hidden_labels: HashSet::new(),
             selected_index: None,
             _subscription: subscription,
         };
@@ -125,20 +122,11 @@ impl PolarView {
     }
 
     pub fn set_polar_visible(&mut self, index: usize, visible: bool, cx: &mut Context<Self>) {
-        let label = self.session.read(cx).polars().get(index).map(|p| p.label());
-        if let Some(label) = label {
-            if visible {
-                self.hidden_labels.remove(&label);
-            } else {
-                self.hidden_labels.insert(label);
-            }
-            self.rebuild_plots(cx);
-            cx.notify();
-        }
+        self.session.update(cx, |s, cx| s.set_polar_visible(index, visible, cx));
     }
 
     pub fn is_polar_visible(&self, index: usize, cx: &gpui::App) -> bool {
-        self.session.read(cx).polars().get(index).is_some_and(|p| !self.hidden_labels.contains(&p.label()))
+        self.session.read(cx).polars().get(index).is_some_and(|p| p.visible)
     }
 
     pub fn reset_views(&mut self, cx: &mut Context<Self>) {
@@ -150,6 +138,25 @@ impl PolarView {
 
     pub fn refresh_theme(&mut self, cx: &mut Context<Self>) {
         self.rebuild_plots(cx);
+    }
+
+    pub fn import_polars(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Import polars".into()),
+        });
+        let session = self.session.clone();
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await {
+                for path in paths {
+                    // a failure is logged by the session; the other files are still read
+                    let _ = session.update(cx, |s, cx| s.load_polar(&path, cx));
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn export_selected(&mut self, cx: &mut Context<Self>) {
@@ -203,7 +210,7 @@ impl PolarView {
             };
             let mut any_points = false;
             for (i, polar) in polars.iter().enumerate() {
-                if self.hidden_labels.contains(&polar.label()) || polar.is_empty() {
+                if !polar.visible || polar.is_empty() {
                     continue;
                 }
                 any_points = true;
@@ -228,7 +235,7 @@ impl PolarView {
                 }
             }
             if !any_points {
-                model.empty_hint = Some("Solve viscous points to build polars".into());
+                model.empty_hint = Some("Solve viscous points or import polars".into());
             }
             model
         };
@@ -253,7 +260,7 @@ impl PolarView {
             .map(|(i, polar)| {
                 let swatch = theme::polar_color(i, palette);
                 let label = polar.label();
-                let visible = !self.hidden_labels.contains(&label);
+                let visible = polar.visible;
                 let is_selected = selected == Some(i);
                 let count = polar.len();
                 let chk_id = format!("polar-vis-{i}");
@@ -344,14 +351,21 @@ impl PolarView {
             .enumerate()
             .map(|(r, p)| {
                 let row_bg = if r % 2 == 0 { palette.surface } else { palette.bg };
+                let cell = |value: f64, decimals: usize| {
+                    if value.is_nan() {
+                        "-".to_string()
+                    } else {
+                        format!("{value:.decimals$}")
+                    }
+                };
                 let cells = [
-                    format!("{:.3}", p.alpha),
-                    format!("{:.4}", p.cl),
-                    format!("{:.5}", p.cd),
-                    format!("{:.5}", p.cdp),
-                    format!("{:.4}", p.cm),
-                    format!("{:.4}", p.xtr_top),
-                    format!("{:.4}", p.xtr_bottom),
+                    cell(p.alpha, 3),
+                    cell(p.cl, 4),
+                    cell(p.cd, 5),
+                    cell(p.cdp, 5),
+                    cell(p.cm, 4),
+                    cell(p.xtr_top, 4),
+                    cell(p.xtr_bottom, 4),
                 ];
                 div()
                     .flex()
@@ -435,6 +449,15 @@ impl Render for PolarView {
             .flex()
             .items_center()
             .gap(px(6.0))
+            .child(
+                div().flex_1().debug_selector(|| "btn-polar-import".into()).child(
+                    Button::new("polar-import")
+                        .label("Import…")
+                        .small()
+                        .w_full()
+                        .on_click(cx.listener(|this, _, _, cx| this.import_polars(cx))),
+                ),
+            )
             .child(
                 div().flex_1().debug_selector(|| "btn-polar-export".into()).child(
                     Button::new("polar-export")

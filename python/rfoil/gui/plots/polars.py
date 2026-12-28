@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+import numpy as np
 import pyqtgraph as pg
 
 from ...polar import Polar
@@ -51,31 +52,23 @@ class PolarPlots(pg.GraphicsLayoutWidget):
             plot.plot(pen=None, symbol="o", symbolSize=11, symbolBrush=None) for plot in self.plots
         ]
 
-    def set_polars(self, polars: list[Polar], visible: list[bool], current=None) -> None:
+    def set_polars(self, polars: list[Polar], current=None) -> None:
         for plot, pane in zip(self.plots, PANES):
             for item in list(plot.listDataItems()):
                 if item not in self.markers:
                     plot.removeItem(item)
-            for index, (polar, shown) in enumerate(zip(polars, visible)):
-                if shown and polar.points:
+            for index, polar in enumerate(polars):
+                if polar.visible and polar.points:
                     self._draw(plot, pane, polar, color_of(index))
         self._mark(current)
 
     @staticmethod
     def _draw(plot: pg.PlotItem, pane: Pane, polar: Polar, color: str) -> None:
-        y = polar.column(pane.y)
-        plot.plot(
-            polar.column(pane.x),
-            y,
-            pen=theme.pen(color, 1.8),
-            symbol="o",
-            symbolSize=4,
-            symbolBrush=color,
-            symbolPen=None,
-        )
+        markers = {"symbol": "o", "symbolSize": 4, "symbolBrush": color, "symbolPen": None}
+        _draw_known(plot, polar, pane.x, pane.y, pen=theme.pen(color, 1.8), **markers)
         if pane.x == "xtr_top":
             # bottom-surface transition dashed in the same colour
-            plot.plot(polar.column("xtr_bottom"), y, pen=theme.pen(color, 1.4, dashed=True))
+            _draw_known(plot, polar, "xtr_bottom", pane.y, pen=theme.pen(color, 1.4, dashed=True))
 
     def _mark(self, point) -> None:
         show = point is not None and point.converged and point.viscous
@@ -85,6 +78,14 @@ class PolarPlots(pg.GraphicsLayoutWidget):
                 marker.setSymbolPen(pg.mkPen(theme.current().text, width=1.5))
             else:
                 marker.clear()
+
+
+def _draw_known(plot: pg.PlotItem, polar: Polar, x_name: str, y_name: str, **style) -> None:
+    """Draws the points that have both quantities; imported files may lack some."""
+    x, y = polar.column(x_name), polar.column(y_name)
+    known = np.isfinite(x) & np.isfinite(y)
+    if known.any():
+        plot.plot(x[known], y[known], **style)
 
 
 def color_of(index: int) -> str:

@@ -12,8 +12,10 @@ pub mod error;
 pub mod geometry;
 pub mod inviscid;
 pub mod numeric;
+pub mod polar_file;
 pub mod viscous;
 
 pub use analysis::{Analysis, OperatingPoint, Scaling, Settings};
 pub use error::{Error, Result};
 pub use geometry::{Airfoil, PanelingOptions};
+pub use polar_file::PolarFile;

@@ -12,6 +12,9 @@ pub enum Error {
     #[error("could not parse airfoil coordinates: {0}")]
     Parse(String),
 
+    #[error("could not read polar file: {0}")]
+    PolarFile(String),
+
     #[error("no airfoil has been loaded")]
     NoAirfoil,
 

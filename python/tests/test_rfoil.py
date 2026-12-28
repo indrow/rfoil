@@ -124,3 +124,27 @@ def test_polars_of_different_scaling_stay_apart():
 def test_text_header_records_the_scaling(scaling, line):
     polar = Polar.for_settings("NACA 0012", rfoil.Settings(reynolds=1e6, scaling=scaling))
     assert line in polar.to_text().splitlines()
+
+
+def test_exported_polar_can_be_loaded_again(viscous, tmp_path):
+    polar = Polar.for_settings("NACA 0012", viscous.settings)
+    for point in viscous.sweep_alpha(0, 4, 2):
+        polar.add(point)
+
+    polar.save(tmp_path / "saved.txt")
+    loaded = Polar.load(tmp_path / "saved.txt")
+    assert loaded.label == "NACA 0012  Re 1M  [saved.txt]"
+    assert loaded.to_text() == polar.to_text()
+    assert not loaded.matches("NACA 0012", viscous.settings)
+
+    polar.save(tmp_path / "saved.csv")
+    loaded = Polar.load(tmp_path / "saved.csv")
+    assert loaded.label == "saved  [saved.csv]"
+    assert loaded.to_csv() == polar.to_csv()
+
+
+def test_loading_something_else_raises_value_error(tmp_path):
+    path = tmp_path / "foil.dat"
+    path.write_text(rfoil.Airfoil.naca("0012").to_dat())
+    with pytest.raises(ValueError, match="column labels"):
+        Polar.load(path)
