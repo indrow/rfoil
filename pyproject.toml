@@ -4,16 +4,20 @@ build-backend = "maturin"
 
 [project]
 name = "rfoil"
-description = "Viscous/inviscid airfoil analysis: Rust solver with a Qt user interface"
+description = "Viscous/inviscid airfoil analysis: Rust solver with a Python API"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "GPL-2.0-or-later" }
 authors = [{ name = "Indra Wibisono", email = "indrawibisono@duck.com" }]
-dependencies = ["numpy>=1.26", "PySide6>=6.7", "pyqtgraph>=0.13.7"]
+dependencies = ["numpy>=1.26"]
 dynamic = ["version"]
 
+[project.optional-dependencies]
+# the deprecated Qt interface
+gui = ["PySide6>=6.7", "pyqtgraph>=0.13.7"]
+
 [project.scripts]
-rfoil = "rfoil.gui.app:main"
+rfoil = "rfoil.__main__:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

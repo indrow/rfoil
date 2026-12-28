@@ -1,7 +1,10 @@
 """Tests of the Python API (bindings and polar model)."""
 
+import sys
+
 import pytest
 import rfoil
+from rfoil.__main__ import main
 from rfoil.polar import Polar
 
 
@@ -148,3 +151,17 @@ def test_loading_something_else_raises_value_error(tmp_path):
     path.write_text(rfoil.Airfoil.naca("0012").to_dat())
     with pytest.raises(ValueError, match="column labels"):
         Polar.load(path)
+
+
+def test_command_without_qt_points_to_the_other_interface(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "rfoil.gui.app", None)
+    with pytest.raises(ModuleNotFoundError):  # an unrelated failure is not hidden
+        main()
+
+    monkeypatch.delitem(sys.modules, "rfoil.gui.app")
+    for name in [n for n in sys.modules if n.split(".")[0] == "PySide6"]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "PySide6", None)
+    assert main() == 1
+    message = capsys.readouterr().err
+    assert "rfoil-gui" in message and "rfoil[gui]" in message

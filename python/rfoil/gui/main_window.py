@@ -18,11 +18,12 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from . import theme
+from . import DEPRECATION_NOTICE, theme
 from .panels import AirfoilPanel, AnalysisPanel, ConditionsPanel
 from .plots import BoundaryLayerView, GeometryView, PressureView
 from .polar_tab import PolarTab
 from .session import Session
+from .widgets import muted
 
 SIDEBAR_WIDTH = 350
 
@@ -58,6 +59,7 @@ class MainWindow(QMainWindow):
 
         self.status = QLabel()
         self.statusBar().addWidget(self.status, 1)
+        self.statusBar().addPermanentWidget(muted(DEPRECATION_NOTICE))
         self._build_menus()
 
         session.message.connect(self._on_message)
@@ -137,6 +139,7 @@ class MainWindow(QMainWindow):
             "About rfoil",
             f"<h3>rfoil {__version__}</h3>"
             "<p>Viscous/inviscid airfoil analysis with a Rust solver and a Qt interface.</p>"
+            f"<p>{DEPRECATION_NOTICE}</p>"
             "<p>The method follows Drela's viscous/inviscid formulation; see the README "
             "for references.</p>"
             "<p>Licensed under the GNU GPL v2 or later.</p>",

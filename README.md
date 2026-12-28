@@ -1,7 +1,7 @@
 # rfoil
 
-Viscous/inviscid airfoil analysis with a Rust solver and a Python/Qt desktop
-interface. rfoil computes pressure distributions, boundary-layer development,
+Viscous/inviscid airfoil analysis with a Rust solver, a desktop application and
+a Python library. rfoil computes pressure distributions, boundary-layer development,
 transition, lift, drag and moment for 2D airfoils at subsonic speeds.
 
 The numerical method is the one introduced by Mark Drela in XFOIL (see
@@ -31,23 +31,47 @@ cases below.
 
 ## Installation
 
-Requirements:
+### Desktop application
 
-- Rust, stable toolchain (edition 2021)
-- Python 3.10 or newer
-- [uv](https://docs.astral.sh/uv/)
+The application is the `rfoil-gui` crate, built on
+[GPUI](https://www.gpui.rs/). It needs the stable Rust toolchain. On Linux it
+also needs these development packages:
+
+```sh
+# Fedora
+sudo dnf install fontconfig-devel freetype-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel
+# Debian, Ubuntu
+sudo apt install libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
 
 From a clone of this repository:
 
 ```sh
-uv sync           # builds the Rust extension and installs the Python dependencies
-uv run rfoil      # starts the desktop application
+cargo run --release -p rfoil-gui                          # starts the application
+cargo run --release -p rfoil-gui -- path/to/airfoil.dat   # opens a coordinate file on start
 ```
 
-`uv run python -m rfoil` also starts the application, and
-`uv run rfoil path/to/airfoil.dat` opens a coordinate file on start.
+### Python library
+
+The library needs the stable Rust toolchain, Python 3.10 or newer and
+[uv](https://docs.astral.sh/uv/):
+
+```sh
+uv sync           # builds the Rust extension and installs the Python dependencies
+uv run python     # with `import rfoil` available
+```
 
 To build a wheel instead, run `uv build`; the wheel is written to `dist/`.
+
+### Qt interface (deprecated)
+
+The earlier Python/Qt interface still works but is deprecated: it receives bug
+fixes and no new features, and will be removed in a later version. Its
+dependencies are now the optional extra `gui`:
+
+```sh
+uv run --extra gui rfoil
+```
 
 ## Using the application
 
@@ -160,10 +184,11 @@ crates/rfoil-core/          solver library (pure Rust)
   src/polar_file.rs         reader for polar tables
   tests/reference_polars.rs regression against the reference polars
   examples/polar.rs         command-line polar
+crates/rfoil-gui/           desktop application (GPUI): session, panels, views, plot engine
 crates/rfoil-py/            Python bindings (module rfoil._core)
 python/rfoil/               Python package
   polar.py                  polar accumulation and export
-  gui/                      Qt application: session, worker thread, panels, plots
+  gui/                      Qt interface (deprecated)
 python/tests/               Python tests
 ```
 
