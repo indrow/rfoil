@@ -1,0 +1,166 @@
+name: Desktop packages
+
+# Every run builds the packages and starts the application. A tag such as v0.2.0
+# also publishes them as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/third_party_licenses.py
+      - crates/rfoil-gui/Cargo.toml
+      - crates/rfoil-gui/src/main.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  # never interrupt a release halfway through publishing
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # keep in step with checks.yml
+  RUST_VERSION: "1.100.1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: Package for ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            rustflags: ""
+          - platform: windows-x86_64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            # link the C runtime statically, so that no Visual C++ redistributable is needed
+            rustflags: -C target-feature=+crt-static
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version and check that the tag matches it
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "PACKAGE=rfoil-gui-$version-${{ matrix.platform }}" >> "$GITHUB_ENV"
+
+      - name: Install display libraries and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            imagemagick mesa-vulkan-drivers xdotool xvfb
+
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: cargo build --release --locked -p rfoil-gui
+
+      - name: Start the application (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export DISPLAY=:99
+          Xvfb "$DISPLAY" -screen 0 1440x900x24 &
+          sleep 2
+          target/release/rfoil-gui &
+          app=$!
+          timeout 60 xdotool search --sync --onlyvisible --name '^rfoil$'
+          sleep 5
+          import -window root screenshot.png
+          kill "$app" # fails if the application has already exited
+
+      - name: Start the application (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process target/release/rfoil-gui.exe -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep -Seconds 1
+            $app.Refresh()
+          } until ($app.HasExited -or $app.MainWindowTitle -eq 'rfoil' -or (Get-Date) -gt $deadline)
+          Start-Sleep -Seconds 5
+          $app.Refresh()
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $image.Save("$PWD/screenshot.png")
+
+          if ($app.HasExited) { throw "rfoil-gui exited with code $($app.ExitCode)" }
+          if ($app.MainWindowTitle -ne 'rfoil') { throw 'rfoil-gui opened no window' }
+          Stop-Process $app
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-${{ matrix.platform }}
+          path: screenshot.png
+          if-no-files-found: ignore
+
+      - name: Assemble the package
+        run: |
+          mkdir "$PACKAGE"
+          cp README.md LICENSE "$PACKAGE"
+          python3 .github/scripts/third_party_licenses.py "${{ matrix.target }}" "$PACKAGE/THIRD-PARTY-LICENSES.txt"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/rfoil-gui.exe "$PACKAGE"
+            7z a "$PACKAGE.zip" "$PACKAGE"
+          else
+            cp target/release/rfoil-gui "$PACKAGE"
+            tar --owner=0 --group=0 -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          fi
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.platform }}
+          path: |
+            rfoil-gui-*.zip
+            rfoil-gui-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

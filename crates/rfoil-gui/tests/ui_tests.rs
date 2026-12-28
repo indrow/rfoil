@@ -14,6 +14,9 @@ use rfoil_gui::session::{LogKind, SolveTarget};
 use rfoil_gui::views::BlQuantity;
 use rfoil_gui::{init_app, MainWorkspace, Session, WorkspaceTab};
 
+/// Tall enough to show the whole sidebar, so that all of its controls can be clicked.
+const WINDOW: (f32, f32) = (1440.0, 1600.0);
+
 struct TestHarness {
     workspace: Entity<MainWorkspace>,
     session: Entity<Session>,
@@ -24,7 +27,7 @@ fn open_workstation(cx: &mut TestAppContext) -> TestHarness {
     cx.update(init_app);
     let mut workspace_slot: Option<Entity<MainWorkspace>> = None;
     let mut session_slot: Option<Entity<Session>> = None;
-    let handle = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+    let handle = cx.open_window(size(px(WINDOW.0), px(WINDOW.1)), |window, cx| {
         let session = cx.new(Session::new);
         let ws = cx.new(|cx| MainWorkspace::new(session.clone(), window, cx));
         session_slot = Some(session);
@@ -32,7 +35,7 @@ fn open_workstation(cx: &mut TestAppContext) -> TestHarness {
         Root::new(ws, window, cx)
     });
     let mut visual = VisualTestContext::from_window(handle.into(), cx);
-    visual.simulate_resize(size(px(1440.0), px(900.0)));
+    visual.simulate_resize(size(px(WINDOW.0), px(WINDOW.1)));
     redraw(&mut visual);
     TestHarness {
         workspace: workspace_slot.expect("workspace created"),
@@ -52,6 +55,10 @@ fn assert_landmark(visual: &mut VisualTestContext, selector: &'static str) -> Op
     let bounds = visual.debug_bounds(selector);
     if cfg!(debug_assertions) {
         let b = bounds.unwrap_or_else(|| panic!("expected debug_bounds for `{selector}`"));
+        assert!(
+            Bounds::from_corners(Default::default(), gpui::point(px(WINDOW.0), px(WINDOW.1))).contains(&b.center()),
+            "selector `{selector}` is outside the window: {b:?}"
+        );
         assert!(
             b.size.width > px(0.0) && b.size.height > px(0.0),
             "selector `{selector}` has non-positive size: {:?}",
@@ -79,6 +86,29 @@ fn dispatch_on_workspace<A: gpui::Action>(h: &mut TestHarness, action: A) {
     });
     h.visual.run_until_parked();
     redraw(&mut h.visual);
+}
+
+#[test]
+fn widget_icons_are_bundled() {
+    use gpui::AssetSource as _;
+    for icon in ["check", "chevron-down", "close"] {
+        let path = format!("icons/{icon}.svg");
+        assert!(gpui_kit_assets::Assets.load(&path).unwrap().is_some_and(|svg| !svg.is_empty()), "{path}");
+    }
+}
+
+#[gpui::test]
+fn widgets_are_filled_with_the_theme_colors(cx: &mut TestAppContext) {
+    cx.update(init_app);
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        cx.update(|cx| {
+            rfoil_gui::theme::apply_mode(mode, None, cx);
+            let theme = cx.theme();
+            // a checked box is filled with the one and ticked in the other
+            assert_eq!(theme.tokens.primary.color, rfoil_gui::theme::palette(cx).accent);
+            assert_ne!(theme.tokens.primary.color, theme.primary_foreground);
+        });
+    }
 }
 
 #[gpui::test]

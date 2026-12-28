@@ -34,8 +34,18 @@ cases below.
 ### Desktop application
 
 The application is the `rfoil-gui` crate, built on
-[GPUI](https://www.gpui.rs/). It needs the stable Rust toolchain. On Linux it
-also needs these development packages:
+[GPUI](https://www.gpui.rs/).
+
+**Prebuilt:** each [release](https://github.com/indrow/rfoil/releases) has a
+package for 64-bit Windows and one for 64-bit Linux (glibc 2.39 or newer, such
+as Ubuntu 24.04 or Fedora 40). Unpack it and start `rfoil-gui`. The Windows
+program is not signed, so SmartScreen may ask for confirmation on the first
+start. On Linux it uses the desktop's own Vulkan driver, fontconfig, libxcb and
+libxkbcommon.
+
+**From source:** this needs the stable Rust toolchain, on Windows with the
+Visual Studio C++ build tools. On Linux it also needs these development
+packages:
 
 ```sh
 # Fedora
