@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rfoil_core::{OperatingPoint, Settings};
+use rfoil_core::{OperatingPoint, Scaling, Settings};
 
 /// Lift-to-drag ratio when the solution is viscous and drag is positive.
 pub fn lift_to_drag(point: &OperatingPoint) -> Option<f64> {
@@ -47,6 +47,26 @@ fn trim_decimal_zeros(s: &str) -> String {
     }
 }
 
+/// How one kind of polar varies Reynolds and Mach number with CL, as numbered
+/// and worded in the header of a plain-text polar file.
+struct ScalingLaw {
+    reynolds_type: u8,
+    mach_type: u8,
+    reynolds_law: &'static str,
+    mach_law: &'static str,
+}
+
+impl ScalingLaw {
+    fn of(scaling: Scaling) -> Self {
+        let (reynolds_type, mach_type, reynolds_law, mach_law) = match scaling {
+            Scaling::Fixed => (1, 1, "fixed", "fixed"),
+            Scaling::FixedLift => (2, 2, "~ 1/sqrt(CL)", "~ 1/sqrt(CL)"),
+            Scaling::FixedLiftAndSpeed => (3, 1, "~ 1/CL", "fixed"),
+        };
+        Self { reynolds_type, mach_type, reynolds_law, mach_law }
+    }
+}
+
 /// Converged operating points for one airfoil and one set of conditions.
 #[derive(Clone, Debug)]
 pub struct Polar {
@@ -56,6 +76,7 @@ pub struct Polar {
     pub ncrit: f64,
     pub xtr_top: f64,
     pub xtr_bottom: f64,
+    pub scaling: Scaling,
     pub points: Vec<OperatingPoint>,
 }
 
@@ -68,6 +89,7 @@ impl Polar {
             ncrit: settings.ncrit,
             xtr_top: settings.xtr_top,
             xtr_bottom: settings.xtr_bottom,
+            scaling: settings.scaling,
             points: Vec::new(),
         }
     }
@@ -78,11 +100,14 @@ impl Polar {
         } else {
             format!("Re {}M", format_compact(self.reynolds / 1.0e6))
         };
+        let mut label = format!("{}  {}", self.airfoil, flow);
         if self.mach > 0.0 {
-            format!("{}  {}  M {}", self.airfoil, flow, format_compact(self.mach))
-        } else {
-            format!("{}  {}", self.airfoil, flow)
+            let _ = write!(label, "  M {}", format_compact(self.mach));
         }
+        if self.scaling != Scaling::Fixed {
+            let _ = write!(label, "  type {}", ScalingLaw::of(self.scaling).reynolds_type);
+        }
+        label
     }
 
     /// True if points computed with `settings` belong in this polar.
@@ -93,6 +118,7 @@ impl Polar {
             && self.ncrit == settings.ncrit
             && self.xtr_top == settings.xtr_top
             && self.xtr_bottom == settings.xtr_bottom
+            && self.scaling == settings.scaling
     }
 
     /// Inserts a converged point, replacing any existing one at the same alpha.
@@ -120,6 +146,16 @@ impl Polar {
         let _ = writeln!(out, "       rfoil polar");
         let _ = writeln!(out);
         let _ = writeln!(out, " Calculated polar for: {}", self.airfoil);
+        let _ = writeln!(out);
+        let law = ScalingLaw::of(self.scaling);
+        let _ = writeln!(
+            out,
+            " {} {} {:<28}   Mach number {}",
+            law.reynolds_type,
+            law.mach_type,
+            format!("Reynolds number {}", law.reynolds_law),
+            law.mach_law
+        );
         let _ = writeln!(out);
         let _ = writeln!(out, " xtrf =   {:.3} (top)        {:.3} (bottom)", self.xtr_top, self.xtr_bottom);
         let _ = writeln!(
@@ -203,6 +239,9 @@ mod tests {
 
         let comp = Polar::for_settings("NACA 2412", &Settings { reynolds: 3.5e6, mach: 0.25, ..Settings::default() });
         assert_eq!(comp.label(), "NACA 2412  Re 3.5M  M 0.25");
+
+        let scaled = Settings { reynolds: 1.0e6, scaling: Scaling::FixedLiftAndSpeed, ..Settings::default() };
+        assert_eq!(Polar::for_settings("NACA 2412", &scaled).label(), "NACA 2412  Re 1M  type 3");
     }
 
     #[test]
@@ -215,7 +254,9 @@ mod tests {
         assert!(!polar.matches("NACA 2412", &Settings { mach: 0.2, ..s.clone() }));
         assert!(!polar.matches("NACA 2412", &Settings { ncrit: 7.0, ..s.clone() }));
         assert!(!polar.matches("NACA 2412", &Settings { xtr_top: 0.2, ..s.clone() }));
-        assert!(!polar.matches("NACA 2412", &Settings { xtr_bottom: 0.3, ..s }));
+        assert!(!polar.matches("NACA 2412", &Settings { xtr_bottom: 0.3, ..s.clone() }));
+        assert!(!polar.matches("NACA 2412", &Settings { scaling: Scaling::FixedLift, ..s.clone() }));
+        assert!(!polar.matches("NACA 2412", &Settings { scaling: Scaling::FixedLiftAndSpeed, ..s }));
     }
 
     #[test]
@@ -244,6 +285,19 @@ mod tests {
         let csv = polar.to_csv();
         assert!(csv.starts_with("alpha,cl,cd,cdp,cm,xtr_top,xtr_bottom\n"));
         assert!(csv.contains("4,0.65,0.008,0.0032,-0.05,0.45,0.85\n"));
+    }
+
+    #[test]
+    fn text_header_records_the_scaling() {
+        let header = |scaling| {
+            let settings = Settings { reynolds: 1.0e6, scaling, ..Settings::default() };
+            Polar::for_settings("NACA 2412", &settings).to_text()
+        };
+        assert!(header(Scaling::Fixed).contains("\n 1 1 Reynolds number fixed          Mach number fixed\n"));
+        assert!(header(Scaling::FixedLift).contains("\n 2 2 Reynolds number ~ 1/sqrt(CL)   Mach number ~ 1/sqrt(CL)\n"));
+        assert!(
+            header(Scaling::FixedLiftAndSpeed).contains("\n 3 1 Reynolds number ~ 1/CL         Mach number fixed\n")
+        );
     }
 
     #[test]
