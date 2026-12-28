@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rfoil-core", "crates/rfoil-py"]
+members = ["crates/rfoil-core", "crates/rfoil-py", "crates/rfoil-gui"]
 
 [workspace.package]
 version = "0.1.0"
