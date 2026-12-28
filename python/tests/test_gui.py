@@ -1,9 +1,11 @@
-"""Tests of the Qt session and panels, run without a display."""
+"""Tests of the deprecated Qt interface, run without a display (needs the ``gui`` extra)."""
 
 import os
 
 import pytest
 import rfoil
+
+pytest.importorskip("PySide6")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

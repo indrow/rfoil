@@ -20,8 +20,8 @@ You need a stable Rust toolchain, Python 3.10 or newer, and
 [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv sync                                   # build the extension, install dependencies
-uv run rfoil                              # run the application
+cargo run --release -p rfoil-gui          # run the application
+uv sync                                   # build the Python extension, install dependencies
 uv sync --reinstall-package rfoil         # rebuild after changing Rust code
 ```
 
@@ -35,7 +35,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --release --workspace
 uvx ruff check python
 uvx ruff format --check python
-uv run pytest
+uv run --extra gui pytest
 ```
 
 GitHub Actions runs the same checks on every pull request
@@ -62,9 +62,11 @@ polars and are slow in debug builds.
   module.
 - **Formatting** follows `rustfmt.toml` (120 columns) and the ruff settings
   in `pyproject.toml` (110 columns).
-- **Python GUI.** Widgets talk to `gui/session.py` and listen to its signals.
-  Only the worker thread touches the `Analysis` while a job runs; the GUI
-  thread reads the session's snapshot.
+- **Desktop application.** New interface features go to `crates/rfoil-gui`.
+  Panels and views talk to `session.rs` and listen to its events. Only the
+  background task touches the `Analysis` while a job runs; the interface reads
+  the session's snapshot.
+- **Qt interface.** `python/rfoil/gui` is deprecated and only takes bug fixes.
 
 ## Changes that affect numerical results
 
