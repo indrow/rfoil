@@ -99,24 +99,28 @@ pub fn apply_mode(mode: ThemeMode, window: Option<&mut Window>, cx: &mut App) {
         ThemeMode::Dark => AeroPalette::dark(),
         ThemeMode::Light => AeroPalette::light(),
     };
-    let theme = Theme::global_mut(cx);
-    theme.background = p.bg;
-    theme.foreground = p.text;
-    theme.muted = p.raised;
-    theme.muted_foreground = p.muted;
-    theme.border = p.border;
-    theme.accent = p.raised;
-    theme.accent_foreground = p.text;
-    theme.primary = p.accent;
-    theme.primary_foreground = rgb(0xffffff).into();
-    theme.danger = p.bad;
-    theme.success = p.good;
-    theme.popover = p.surface;
-    theme.popover_foreground = p.text;
-    theme.secondary = p.raised;
-    theme.secondary_foreground = p.text;
-    theme.input = p.border;
-    theme.ring = p.accent;
+    // a direct edit of the global theme would miss the tokens that widgets fill their surfaces from
+    Theme::update(cx, |theme| {
+        theme.background = p.bg;
+        theme.foreground = p.text;
+        theme.muted = p.raised;
+        theme.muted_foreground = p.muted;
+        theme.border = p.border;
+        theme.accent = p.raised;
+        theme.accent_foreground = p.text;
+        theme.primary = p.accent;
+        theme.primary_foreground = rgb(0xffffff).into();
+        theme.primary_hover = p.accent.opacity(0.9);
+        theme.primary_active = p.accent.opacity(0.8);
+        theme.danger = p.bad;
+        theme.success = p.good;
+        theme.popover = p.surface;
+        theme.popover_foreground = p.text;
+        theme.secondary = p.raised;
+        theme.secondary_foreground = p.text;
+        theme.input = p.border;
+        theme.ring = p.accent;
+    });
     cx.refresh_windows();
 }
 

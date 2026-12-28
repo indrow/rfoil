@@ -33,6 +33,7 @@ Run these before opening a pull request. All of them must pass.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --release --workspace
+cargo test -p rfoil-gui
 uvx ruff check python
 uvx ruff format --check python
 uv run --extra gui pytest
@@ -43,7 +44,8 @@ GitHub Actions runs the same checks on every pull request
 at the top of that file.
 
 Use `--release` for the Rust tests: the regression tests solve full viscous
-polars and are slow in debug builds.
+polars and are slow in debug builds. The interface tests also run in a debug
+build, because only there can they find and click the real controls.
 
 ## Code conventions
 

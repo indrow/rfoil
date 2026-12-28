@@ -88,10 +88,6 @@ jobs:
     name: Clippy and GPUI interface
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      # link-time optimisation of the GPUI stack dominates the build and does not affect what is tested
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
       - name: Install display libraries
@@ -103,16 +99,17 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy && rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Lint the workspace
-        run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # a debug build, because only there can the tests find and click the real controls
       - name: Test rfoil-gui
-        run: cargo test --release --locked -p rfoil-gui
+        run: cargo test --locked -p rfoil-gui
 
   windows:
     name: Solver and GPUI interface on Windows
     runs-on: windows-2025
     timeout-minutes: 60
     env:
-      # as in the desktop job
+      # link-time optimisation of the GPUI stack dominates the build and does not affect what is tested
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     defaults:
