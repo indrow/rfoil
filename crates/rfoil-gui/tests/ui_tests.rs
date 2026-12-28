@@ -185,6 +185,38 @@ fn airfoil_presets_naca_input_validation_and_repanel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn flap_deflections_get_their_own_polars(cx: &mut TestAppContext) {
+    let mut h = open_workstation(cx);
+    let panel = h.workspace.read_with(&h.visual, |ws, _| ws.airfoil_panel().clone());
+    let deflection_input = panel.read_with(&h.visual, |p, _| p.deflection_input().clone());
+    let clean = h.session.read_with(&h.visual, |s, _| s.airfoil().y.clone());
+
+    let mut lift = Vec::new();
+    for deflection in ["0", "5", "10"] {
+        h.visual.update(|window, cx| {
+            deflection_input.update(cx, |s, cx| s.set_value(deflection, window, cx));
+        });
+        if !click_selector(&mut h.visual, "btn-set-flap") {
+            h.visual.update(|window, cx| panel.update(cx, |p, cx| p.apply_flap(window, cx)));
+        }
+        dispatch_on_workspace(&mut h, SolvePoint);
+        lift.push(h.session.read_with(&h.visual, |s, _| s.last().unwrap().point.cl));
+    }
+    assert!(lift[0] < lift[1] && lift[1] < lift[2], "lift must grow with deflection: {lift:?}");
+
+    let polars: Vec<(String, usize)> =
+        h.session.read_with(&h.visual, |s, _| s.polars().iter().map(|p| (p.airfoil.clone(), p.len())).collect());
+    assert_eq!(polars.len(), 3);
+    assert_eq!(polars[0], ("NACA 2412".to_string(), 1));
+    // the second flap replaces the first instead of deflecting it further
+    assert!(polars[1].0.starts_with("NACA 2412 flap 5deg (0.75, ") && polars[1].1 == 1, "{polars:?}");
+    assert!(polars[2].0.starts_with("NACA 2412 flap 10deg (0.75, ") && polars[2].1 == 1, "{polars:?}");
+
+    h.session.update(&mut h.visual, |s, cx| s.set_flap(0.75, 0.5, 0.0, cx)).unwrap();
+    assert_eq!(h.session.read_with(&h.visual, |s, _| s.airfoil().y.clone()), clean);
+}
+
+#[gpui::test]
 fn opens_and_saves_airfoil_via_platform_prompts(cx: &mut TestAppContext) {
     let mut h = open_workstation(cx);
     let dir = tempfile::tempdir().unwrap();

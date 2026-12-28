@@ -51,6 +51,21 @@ impl PyAirfoil {
         Self { inner: Airfoil { name, ..self.inner.clone() } }
     }
 
+    /// A copy with a plain flap: everything behind the hinge is rotated about
+    /// it by ``deflection`` degrees, trailing edge down for positive angles.
+    /// The name records the hinge and the deflection; a zero deflection
+    /// returns the airfoil unchanged.
+    fn with_flap(&self, x_hinge: f64, y_hinge: f64, deflection: f64) -> PyResult<Self> {
+        Ok(Self { inner: self.inner.with_flap(x_hinge, y_hinge, deflection).map_err(to_py_err)? })
+    }
+
+    /// The point ``(x, y)`` at ``x`` that lies at ``height`` between the lower
+    /// surface (0) and the upper surface (1), for use as a flap hinge.
+    #[pyo3(signature = (x, height=0.5))]
+    fn hinge_point(&self, x: f64, height: f64) -> PyResult<(f64, f64)> {
+        self.inner.hinge_point(x, height).map_err(to_py_err)
+    }
+
     /// Coordinates as a name line followed by ``x y`` pairs.
     fn to_dat(&self) -> String {
         self.inner.to_dat()

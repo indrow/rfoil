@@ -29,11 +29,27 @@ class AirfoilPanel(Card):
         self.form.addRow(hbox(open_btn, save_btn))
 
         self.name = ValueLabel("{}")
+        self.name.setWordWrap(True)  # a long name must not widen the sidebar
         self.thickness = ValueLabel("{}")
         self.camber = ValueLabel("{}")
         self.row("Name", self.name)
         self.row("Thickness", self.thickness)
         self.row("Camber", self.camber)
+
+        self.hinge_x = self.row("Flap hinge x", spin(0.75, 0.01, 0.99, 0.05, 3), "Hinge position in x")
+        self.hinge_height = self.row(
+            "Flap hinge y/t",
+            spin(0.5, 0.0, 1.0, 0.1),
+            "Hinge height: 0 = lower surface, 1 = upper surface",
+        )
+        self.deflection = self.row(
+            "Flap angle",
+            spin(0.0, -60.0, 60.0, 1.0, suffix="°"),
+            "Flap deflection, positive trailing edge down; 0 removes the flap",
+        )
+        set_flap = QPushButton("Set flap")
+        set_flap.clicked.connect(self._set_flap)
+        self.form.addRow(set_flap)
 
         p = session.paneling
         self.nodes = self.row("Panel nodes", int_spin(p.nodes, 40, 400, 10), "Number of panel nodes")
@@ -47,7 +63,11 @@ class AirfoilPanel(Card):
         repanel.clicked.connect(self._repanel)
         self.form.addRow(repanel)
 
-        self._editors = (self.naca, generate, open_btn, repanel, self.nodes, self.bunching, self.te_ratio)
+        self._editors = (
+            *(self.naca, generate, open_btn),
+            *(self.hinge_x, self.hinge_height, self.deflection, set_flap),
+            *(self.nodes, self.bunching, self.te_ratio, repanel),
+        )
         session.airfoil_changed.connect(self.refresh)
         session.busy_changed.connect(lambda busy: [w.setEnabled(not busy) for w in self._editors])
         self.refresh()
@@ -73,6 +93,10 @@ class AirfoilPanel(Card):
         path, _ = QFileDialog.getSaveFileName(self, "Save airfoil", name, FILE_FILTER)
         if path:
             self._attempt(lambda: self.session.save_airfoil(path))
+
+    def _set_flap(self) -> None:
+        hinge_x, height, deflection = self.hinge_x.value(), self.hinge_height.value(), self.deflection.value()
+        self._attempt(lambda: self.session.set_flap(hinge_x, height, deflection))
 
     def _repanel(self) -> None:
         paneling = Paneling(

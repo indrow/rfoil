@@ -1,11 +1,13 @@
 //! Raw ("buffer") airfoil coordinates as read from a file or generated.
 
 use super::curve::{Curve, SectionShape};
-use super::naca;
+use super::{flap, naca};
 use crate::error::{Error, Result};
 
 /// Points per side used for generated NACA sections.
 const NACA_POINTS_PER_SIDE: usize = 120;
+/// Largest flap deflection accepted, in degrees.
+const MAX_FLAP_DEFLECTION: f64 = 90.0;
 
 /// An airfoil as a named list of contour points, ordered
 /// from the TE over the upper surface to the LE, then back along the lower surface to the TE.
@@ -75,6 +77,37 @@ impl Airfoil {
             out.push_str(&format!("{x:12.7} {y:12.7}\n"));
         }
         out
+    }
+
+    /// A copy with a plain flap: everything behind the hinge is rotated about
+    /// it by `deflection_deg` degrees, trailing edge down for positive angles.
+    ///
+    /// The hinge is in the units of the coordinates and may lie outside the
+    /// section (see [`Airfoil::hinge_point`] to place it by thickness).  The
+    /// name records the hinge and the deflection; a zero deflection returns
+    /// the airfoil unchanged.
+    pub fn with_flap(&self, x_hinge: f64, y_hinge: f64, deflection_deg: f64) -> Result<Self> {
+        if !(x_hinge.is_finite() && y_hinge.is_finite() && deflection_deg.abs() <= MAX_FLAP_DEFLECTION) {
+            return Err(Error::InvalidParameter(format!(
+                "flap hinge ({x_hinge}, {y_hinge}) must be finite and the deflection {deflection_deg} \
+                 within ±{MAX_FLAP_DEFLECTION} degrees"
+            )));
+        }
+        if deflection_deg == 0.0 {
+            return Ok(self.clone());
+        }
+        let (x, y) = flap::deflect(&self.curve(), (x_hinge, y_hinge), deflection_deg.to_radians())?;
+        let rounded = |v: f64| (v * 1.0e5).round() / 1.0e5 + 0.0; // the sum turns -0 into 0
+        let name =
+            format!("{} flap {}deg ({}, {})", self.name, rounded(deflection_deg), rounded(x_hinge), rounded(y_hinge));
+        Ok(Self { name, x, y })
+    }
+
+    /// The point at `x` that lies at `height` between the lower surface (0)
+    /// and the upper surface (1), for use as a flap hinge.
+    pub fn hinge_point(&self, x: f64, height: f64) -> Result<(f64, f64)> {
+        let station = flap::hinge_station(&self.curve(), x)?;
+        Ok((x, station.top.y * height + station.bottom.y * (1.0 - height)))
     }
 
     pub fn curve(&self) -> Curve {

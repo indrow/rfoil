@@ -1,7 +1,8 @@
-//! Airfoil geometry: coordinates, splined contours, NACA sections, paneling.
+//! Airfoil geometry: coordinates, splined contours, NACA sections, flaps, paneling.
 
 mod airfoil;
 mod curve;
+mod flap;
 mod naca;
 mod paneling;
 
